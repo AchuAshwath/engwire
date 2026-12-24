@@ -339,25 +339,36 @@ What that cost, from one reviewer's 19 live transcripts (Claude Code 2.1.x, no r
 
 So whether a review got its instructions depended on what the model chose to do after a refusal.
 
-The probe is Engwire's own invocation, from a scratch git checkout, asking for one file with the `Read` tool and nothing else. Claude Code 2.1.333, macOS, 2026-12-02:
+The probe is Engwire's own invocation, from a scratch git checkout, against scratch skill folders. Claude Code 2.1.358, macOS, 2026-12-24, one run per row. Reads name the tool, so that `cat` cannot answer for it:
 
 ```sh
-claude --setting-sources user -p "Use the Read tool (not Bash) to read <file> and reply with only its first line, or DENIED if the Read tool is refused."
+claude --setting-sources user --permission-mode default <flags> -p "Use the Read tool (not Bash) to read <file> and reply with only its first line, or DENIED if the Read tool is refused."
 ```
 
-| Invocation | File | Answer |
+| Flags | File read | Answer |
 |---|---|---|
-| as Engwire ran it | `~/.claude/skills/engwire-review/review.md` | `DENIED` |
-| as Engwire ran it | a file in a scratch folder | `DENIED` |
-| `--add-dir <that folder>` | the same file | its first line |
-| `--add-dir <folder>`, asked to `Write` a new file there | — | `DENIED`, no file created |
-| `--add-dir <folder>` holding a `CLAUDE.md` with an instruction | — | the instruction was not followed |
-| `--add-dir <link>`, reading through the link | a skills-style link to a folder | its first line |
-| `--add-dir <target>`, reading through the link | the same link | `DENIED` |
+| none | in the skill folder | `DENIED` |
+| a `Read` rule for the folder | in the skill folder | its first line |
+| the same | in a sibling skill | `DENIED` |
+| a rule for the link only | through the link | `DENIED` |
+| a rule for the link's target only | through the link | `DENIED` |
+| rules for both | through the link, and through the target | its first line |
+| a rule, folder holding a `CLAUDE.md` with an instruction | in the skill folder | its first line; the instruction was not followed |
 
-So the grant is a read grant for exactly the path given, and Engwire passes the path Claude uses for the skill — through the skills directory, without resolving a link. Linking is how skills installed from a shared repository commonly arrive.
+The rule is `--allowedTools "Read(//absolute/folder/**)"`. `--add-dir <folder>` also allows the read, but it adds a working directory. Asked for one write, judged by the file on disk rather than by the reply:
 
-Not settled here: whether a hook or an MCP server in the reviewer's own settings behaves differently with the flag present, and Claude Code versions other than 2.1.333.
+| Reviewer's setup | Write | `Read` rule | `--add-dir` |
+|---|---|---|---|
+| default permission mode | `Write` | refused | refused |
+| `sandbox.enabled` with `autoAllowBashIfSandboxed` | Bash, appending to `SKILL.md` | refused | **written** |
+| `acceptEdits`, linked skill | `Write` through the target | refused | **written** |
+| `acceptEdits`, configuration root not named `.claude` | `Write` | refused | **written** |
+
+A rule is a pattern, so folder names matter. A space, comma, parentheses or braces were read literally. `*` and `[…]` were not: a rule for `a*b` also opened `aXb`, one for `a[xy]b` also opened `axb`, and a folder named `br[ab]ck` could not be read through its own rule. Engwire passes no rule for a path containing `*`, `?`, `[`, `]`, `\` or `!`; of these only `*` and brackets were measured.
+
+The rule covers a linked skill folder, not links inside one. In an installed skill whose `review.md` was itself a link to a file elsewhere, that file was `DENIED` with the rules and with `--add-dir` alike.
+
+Not settled here: hooks or MCP servers in the reviewer's own settings, Linux, and other Claude Code versions. The rule adds no write access; it does not take away any that the reviewer's own settings already give.
 
 ## Which skills Claude will actually run
 

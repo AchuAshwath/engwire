@@ -12,7 +12,7 @@
  * available if the runner is killed; the outcome line requires normal cleanup.
  */
 
-import { closeSync, fchmodSync, openSync, writeSync } from "node:fs";
+import { closeSync, fchmodSync, openSync, realpathSync, writeSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import { absolutePath, privateDir } from "../config/paths.ts";
 import { withoutStartupCodeVariables } from "../environment.ts";
@@ -53,29 +53,38 @@ export const SETTING_SOURCES = ["--setting-sources", "user"];
 export const KILL_GRACE_MS = 10_000;
 
 /**
- * The one directory outside the checkout a review may read: the folder of the
- * skill it runs.
+ * Characters a permission rule reads as a pattern. Measured: a rule for a
+ * folder named `a*b` also opened its sibling `aXb`.
+ */
+const RULE_PATTERN = /[*?[\]\\!]/;
+
+/**
+ * Leave to read the running skill's own folder, which is outside the checkout.
  *
  * A skill is a folder, and the measured one Engwire points people at keeps its
- * instructions in files beside `SKILL.md`. The review's working directory is
- * the pull request, so those files are outside it, and `-p` has nobody to ask:
- * Claude's `Read` is refused. Reviews then fell back to `cat`, or carried on
- * from `SKILL.md` alone — 6 of 19 live reviews on one machine, 2 of them
- * without the instructions. A reviewer could allow the read in their own
- * settings, but a skill that only works after that edit does not work after
- * install.
+ * instructions in files beside `SKILL.md`. `-p` has nobody to ask, so Claude's
+ * `Read` of them is refused, and reviews carried on from `SKILL.md` alone.
  *
- * `--add-dir` is the narrow grant, and it was measured rather than assumed: it
- * allows reading that folder, writing to it is still refused, and a
- * `CLAUDE.md` placed in it is not loaded. It also covers only the path as
- * given — a skill linked into the skills directory is readable through the
- * link and not through its target — which is why the folder is named the way
- * Claude names it (docs/experiments.md). The folder is the reviewer's own
- * configuration, never the branch's, so this sits on the same side of the
- * boundary `--setting-sources user` draws.
+ * A `Read` rule and not `--add-dir`: that flag adds a working directory, so
+ * settings that let Claude write in the checkout can let it rewrite the skill
+ * too, and the skill instructs every later review. Measured, with the setups
+ * where it did (docs/experiments.md#can-a-review-read-its-own-skill).
+ *
+ * A linked skill needs two rules, for the link and for what it resolves to;
+ * either alone was refused. A path that would act as a pattern gets no rule:
+ * that review runs as it would without this, rather than with a wider grant.
  */
 export function skillAccess(skillDir: string): string[] {
-  return ["--add-dir", skillDir];
+  let target = skillDir;
+  try {
+    target = realpathSync(skillDir);
+  } catch {
+    // The preflight reports a missing skill. There is no second path to allow.
+  }
+  const folders = [...new Set([skillDir, target])];
+  if (folders.some((folder) => RULE_PATTERN.test(folder))) return [];
+  // The doubled slash is the rule syntax for an absolute path.
+  return ["--allowedTools", ...folders.map((folder) => `Read(/${folder}/**)`)];
 }
 
 export async function runClaude(options: {

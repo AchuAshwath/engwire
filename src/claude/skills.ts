@@ -71,10 +71,8 @@ export function claudeRootProblem(
 
 /**
  * An installed skill's folder, spelled the way Claude reaches it: through the
- * skills directory, not through whatever a link there resolves to. The review
- * is granted read access to exactly this path, and the grant only covers files
- * read by this spelling (docs/experiments.md). Throws on a root this cannot
- * inspect.
+ * skills directory, not through whatever a link there resolves to. `skillAccess`
+ * lets the review read it. Throws on a root this cannot inspect.
  */
 export function skillDir(
   name: string,

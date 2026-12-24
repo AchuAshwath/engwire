@@ -54,9 +54,8 @@ describe("skillDir", () => {
   });
 
   test("keeps a linked skill's own spelling rather than its target", () => {
-    // The review's read grant covers files read through the path it was given,
-    // and Claude reads a skill through the skills directory. Resolving the link
-    // would grant the target and leave every read Claude makes refused.
+    // Claude reads a skill through the skills directory, and a read rule for
+    // the target alone leaves that read refused.
     const { env } = claudeConfig();
     const target = mkdtempSync(join(tmpdir(), "engwire-linked-"));
     scratches.push(target);

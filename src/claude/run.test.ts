@@ -1,9 +1,17 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { agentPath, claudeEnvironment, reviewPrompt, runClaude } from "./run.ts";
+import { agentPath, claudeEnvironment, reviewPrompt, runClaude, skillAccess } from "./run.ts";
 
 const FAKE = resolve(import.meta.dir, "../../test/fixtures/claude");
 const LEAKY = resolve(import.meta.dir, "../../test/fixtures/leaky");
@@ -77,6 +85,38 @@ afterAll(async () => {
  */
 const SKILL_DIR = "/home/reviewer/.claude/skills/review-pr";
 
+describe("skillAccess", () => {
+  test("allows reading the folder, and names no other tool", () => {
+    const dir = realpathSync(scratch());
+    expect(skillAccess(dir)).toEqual(["--allowedTools", `Read(/${dir}/**)`]);
+  });
+
+  test("names both the link and its target for a linked skill", () => {
+    // Either rule alone left the read refused (docs/experiments.md).
+    const dir = realpathSync(scratch());
+    const target = join(dir, "target");
+    const link = join(dir, "link");
+    mkdirSync(target);
+    symlinkSync(target, link);
+    expect(skillAccess(link)).toEqual([
+      "--allowedTools",
+      `Read(/${link}/**)`,
+      `Read(/${target}/**)`,
+    ]);
+  });
+
+  test("grants nothing where a path would act as a pattern", () => {
+    // A rule for `a*b` also opens `aXb`: no grant beats a wider one.
+    const dir = realpathSync(scratch());
+    for (const name of ["a*b", "a?b", "a[xy]b", "a!b", "a\\b"]) {
+      expect(skillAccess(join(dir, name))).toEqual([]);
+    }
+    mkdirSync(join(dir, "a*b"));
+    symlinkSync(join(dir, "a*b"), join(dir, "plain"));
+    expect(skillAccess(join(dir, "plain"))).toEqual([]);
+  });
+});
+
 describe("runClaude", () => {
   test("runs the skill in the worktree and captures the transcript", async () => {
     const dir = scratch();
@@ -97,7 +137,7 @@ describe("runClaude", () => {
     // The isolation flag is not optional: without it a pull request could ship
     // `.claude/settings.json` hooks and have them run here.
     expect(transcript).toContain(
-      `--setting-sources user --add-dir ${SKILL_DIR} -p /review-pr acme/api#42 at ${"a".repeat(40)}`,
+      `--setting-sources user --allowedTools Read(/${SKILL_DIR}/**) -p /review-pr acme/api#42 at ${"a".repeat(40)}`,
     );
     expect(transcript).toContain(dir);
   });

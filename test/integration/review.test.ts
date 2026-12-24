@@ -214,8 +214,10 @@ describe("a review request, end to end", () => {
     // GitHub for the diff would otherwise see whatever is current now. The one
     // folder outside the checkout the review may read is the skill's own, under
     // the root the preflight checked.
+    const skill = join(dir, "claude", "skills", "review-pr");
+    const readable = [...new Set([skill, realpathSync(skill)])].map((path) => `Read(/${path}/**)`);
     expect(invocations[0]?.argv).toBe(
-      `--setting-sources user --add-dir ${join(dir, "claude", "skills", "review-pr")} ` +
+      `--setting-sources user --allowedTools ${readable.join(" ")} ` +
         `-p /review-pr acme/api#42 at ${origin.sha}`,
     );
 
